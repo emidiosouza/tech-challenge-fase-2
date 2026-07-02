@@ -14,7 +14,7 @@ from src.constants import (
 
 # ---------------------------------------------------------------------------
 # Contrato de ENTRADA
-# Campos do Cenário B (SINASC). Valores sentinela (9, 99, "9") são aceitos —
+# Campos do Cenário B (SINASC/MG, 2020–2022). Valores sentinela (9, 99, "9") são aceitos —
 # a conversão sentinela → NaN é feita pelo cleaning.py no treino; em produção
 # o pipeline sklearn lida nativamente com NaN via HistGradientBoosting.
 # ---------------------------------------------------------------------------
@@ -134,6 +134,18 @@ class RespostaPredicao(BaseModel):
     )
     risk_label: Literal["alto_risco_operacional", "baixo_risco"] = Field(
         description=f"Classificação operacional (corte: threshold={DEFAULT_THRESHOLD})"
+    )
+    clinical_risk_level: Literal[
+        "muito_alto", "alto", "moderado", "zona_cinza", "baixo"
+    ] = Field(
+        description=(
+            "Nível de risco clínico relativo à escala real do modelo. "
+            "muito_alto: prob≥0.70 (top 10% dos prematuros reais). "
+            "alto: 0.50≤prob<0.70. "
+            "moderado: threshold≤prob<0.50. "
+            "zona_cinza: 0.35≤prob<threshold (12% dos FN caem aqui — risco não nulo). "
+            "baixo: prob<0.35 (abaixo do p5 dos prematuros reais)."
+        )
     )
     threshold: float = Field(
         description="Limiar de decisão utilizado"

@@ -81,13 +81,25 @@ Entrega final: 14/07.
 │   ├── 03_AG_expanded_search.ipynb    AG com espaço expandido (8 genes)
 │   ├── 04_AG_smote.ipynb              AG com SMOTE para balanceamento
 │   ├── 05_AG_random_forest.ipynb      AG sobre RandomForest (alternativa ao HGB)
-│   └── 06_co_evolution.ipynb          Co-evolução de hiperparâmetros e threshold
+│   ├── 06_co_evolution.ipynb          Co-evolução de hiperparâmetros e threshold
+│   ├── 07_model_selection.ipynb       Seleção calibrada do modelo final (comparativo multi-cenário)
+│   └── 07_training_pipeline.ipynb     Treino final + SHAP + exportação de artefatos
 ├── results/
 │   ├── AG_resultados_resumo.md        síntese consolidada dos experimentos
-│   ├── artifacts/                     modelo baseline calibrado e saídas do AG
-│   ├── figures/                       gráficos de convergência dos experimentos
-│   └── metrics/                       métricas baseline e dos experimentos AG
+│   ├── artifacts/                     modelos treinados e bundle SHAP
+│   │   ├── model_phase2.pkl           modelo calibrado de produção (Fase 2)
+│   │   ├── shap_bundle.pkl            explainer + preprocessor + feature_names
+│   │   └── shap_values_sample.npy     SHAP values de 2k amostras do teste
+│   ├── figures/                       gráficos de convergência e SHAP
+│   ├── metrics/                       métricas dos experimentos e do modelo final
+│   └── params/                        best_params JSON de cada experimento AG
 ├── src/                           pacote Python instalável (raiz: src/, via pyproject.toml)
+│   ├── cleaning.py                limpeza e remoção de leakage do dataset bruto
+│   ├── constants.py               hiperparâmetros, colunas e limiares operacionais
+│   ├── pipeline_factory.py        build_pipeline() — pipeline sklearn de produção
+│   ├── predictor.py               PredictorPrematuro — classe de inferência com SHAP
+│   ├── schemas.py                 contratos Pydantic de entrada/saída (RequisicaoPredicao, RespostaPredicao)
+│   ├── transformers.py            FeatureEngineer (transformer sklearn customizado)
 │   └── utils/                     subpacote `utils` — importável nos notebooks sem sys.path
 │       ├── __init__.py
 │       └── experiment_utils.py    helpers de modelagem sklearn + I/O de notebooks
@@ -121,6 +133,80 @@ Isso registra o filtro do Git localmente. O arquivo `.gitattributes` já está n
 ```
 
 Verifique se está ativo com `uv run nbstripout --status`.
+
+## Modelo de produção e inferência
+
+### Treinar e salvar o modelo
+
+Execute o notebook `notebooks/07_training_pipeline.ipynb` do início ao fim. Ele:
+
+1. Carrega `data/df_model_raw.parquet` via `clean_dataset()`
+2. Treina o pipeline final (hiperparâmetros do AG 03/Exp2_padrao, calibração isotônica cv=3)
+3. Computa o SHAP `TreeExplainer` sobre o HistGB base
+4. Salva três artefatos em `results/artifacts/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `model_phase2.pkl` | `CalibratedClassifierCV` completo — aceita DataFrame bruto diretamente |
+| `shap_bundle.pkl` | `{'explainer', 'preprocessor', 'feature_names'}` para SHAP por predição |
+| `shap_values_sample.npy` | SHAP values de 2 000 amostras do teste (validação e visualização) |
+
+### Usar o preditor em código (Streamlit, FastAPI, etc.)
+
+```python
+from src.predictor import PredictorPrematuro
+from src.schemas import RequisicaoPredicao, RespostaPredicao
+
+# Carrega uma vez; use @st.cache_resource no Streamlit
+predictor = PredictorPrematuro.from_artifacts_dir("results/artifacts")
+
+req = RequisicaoPredicao(
+    IDADEMAE=22,
+    ESCMAE2010=2.0,       # 0–5; use 9 para ignorado
+    KOTELCHUCK="3",       # "1"–"5"; use "9" para ignorado
+    MESPRENAT=4,          # 1–12; use 99 para ignorado
+    QTDGESTANT=1,
+    QTDPARTNOR=0,
+    QTDPARTCES=0,
+    QTDFILVIVO=1,
+    QTDFILMORT=0,
+    LATITUDE=-19.9,
+    LONGITUDE=-43.9,
+    PAI_AUSENTE=0,        # 0 = presente, 1 = ausente
+)
+
+resp: RespostaPredicao = predictor.predict(req)
+
+print(resp.risk_probability)       # ex: 0.4918
+print(resp.risk_label)             # "alto_risco_operacional" | "baixo_risco"
+print(resp.clinical_risk_level)    # "muito_alto" | "alto" | "moderado" | "zona_cinza" | "baixo"
+print(resp.top_risk_factors)       # lista de FatorSHAP (feature, label, shap_value, clinical_note)
+print(resp.interpretation_warnings)# contexto de escala para a LLM
+```
+
+**Campos de `RespostaPredicao` relevantes para a LLM:**
+
+| Campo | Descrição |
+|---|---|
+| `risk_probability` | Probabilidade calibrada (escala real: 0.28–0.89) |
+| `risk_label` | Classificação binária pelo threshold 0.40 |
+| `clinical_risk_level` | Nível clínico em 5 faixas relativas à escala do modelo |
+| `margin_to_threshold` | Distância ao corte (positivo = acima, negativo = abaixo) |
+| `top_risk_factors` | Top 5 fatores que aumentaram o risco (SHAP > 0) |
+| `top_protective_factors` | Top 5 fatores que reduziram o risco (SHAP < 0) |
+| `interpretation_warnings` | Contexto de escala: teto (~0.89), zona cinza (0.35–0.40), recall |
+
+**Escala de risco clínico:**
+
+| `clinical_risk_level` | Faixa de probabilidade | Referência |
+|---|---|---|
+| `muito_alto` | ≥ 0.70 | Top 10% dos prematuros reais |
+| `alto` | 0.50 – 0.70 | Acima da mediana dos prematuros reais |
+| `moderado` | 0.40 – 0.50 | Acima do threshold, margem estreita |
+| `zona_cinza` | 0.35 – 0.40 | Abaixo do threshold — ~12% dos FN caem aqui |
+| `baixo` | < 0.35 | Abaixo do p5 dos prematuros reais |
+
+> **Nota sobre o teto:** o modelo tem probabilidade máxima empírica de ~0.89 (limitado pelo sinal disponível no SINASC/MG). Uma predição de 0.70 já representa 61% da margem disponível entre threshold e teto — contexto que `interpretation_warnings` fornece automaticamente à LLM.
 
 ## Insumos importados da Fase 1
 

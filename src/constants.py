@@ -119,11 +119,11 @@ COUNT_COLUMNS: list[str] = [
 ]
 
 HISTGB_PARAMS: dict[str, float | int | None] = {
-    "learning_rate": 0.05,
-    "max_iter": 350,
-    "max_leaf_nodes": 31,
-    "min_samples_leaf": 100,
-    "l2_regularization": 1.0,
+    "learning_rate": 0.2,
+    "max_iter": 100,
+    "max_leaf_nodes": 127,
+    "min_samples_leaf": 20,
+    "l2_regularization": 0.0,
     "max_depth": None,
     "max_bins": 255,
 }
