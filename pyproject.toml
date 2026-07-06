@@ -19,6 +19,9 @@ dependencies = [
     "scikit-learn>=1.4",
     "seaborn>=0.13",
     "shap>=0.44",
+    "streamlit>=1.40",
+    "openai>=1.60",
+    "python-dotenv>=1.0",
 ]
 
 [build-system]
