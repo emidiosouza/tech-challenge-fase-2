@@ -229,3 +229,68 @@ Os 6 notebooks varrem configurações diferentes do AG sobre o problema de prema
 | 04 | SMOTE | balanceamento sintético da classe positiva |
 | 05 | Random Forest | troca o estimador (HGB para RF) |
 | 06 | Co-evolução | evolui hiperparâmetros e threshold em conjunto |
+
+ ## Escalabilidade, monitoramento e logging
+
+A estratégia de escalabilidade automática, monitoramento e logging está documentada em:
+
+```text
+docs/scalabilidade_monitoramento_arquitetura.md
+```
+
+O projeto também inclui um módulo utilitário para logs estruturados e tracking de desempenho:
+
+```text
+src/utils/monitoring.py
+```
+
+Esse módulo permite registrar:
+
+* eventos operacionais;
+* tempo de execução de treinos e inferências;
+* métricas dos modelos;
+* métricas por geração dos Algoritmos Genéticos;
+* logs em formato JSON Lines.
+
+Os arquivos gerados são salvos em:
+
+```text
+results/logs/application.jsonl
+results/metrics/performance_metrics.jsonl
+```
+
+## Evidência de teste do monitoramento
+
+Foi criado o script manual de validação:
+
+```text
+src/test_monitoring_manual.py
+```
+
+O teste pode ser executado com:
+
+```bash
+uv run python src/test_monitoring_manual.py
+```
+
+Resultado esperado no terminal:
+
+```text
+Teste manual de monitoramento executado com sucesso.
+```
+
+A execução valida:
+
+* geração de eventos operacionais;
+* registro de duração de processamento;
+* registro de inferência simulada;
+* registro de métricas de modelo;
+* registro de métricas de geração do Algoritmo Genético.
+
+Arquivos gerados automaticamente após a execução:
+
+```text
+results/logs/application.jsonl
+results/metrics/performance_metrics.jsonl
+```
+```
